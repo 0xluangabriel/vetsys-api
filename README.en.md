@@ -27,7 +27,7 @@ It is the evolution of **VetSys CLI**, a command-line system that stored data in
 - **Pet owner portal:** the `/meus` ("my") routes take no ID in the URL. The owner is identified by the token, so there is no parameter to change in order to see another client's data.
 - **One command to start everything:** `docker compose up --build` creates the database and its users, applies the migrations, and only then starts the API and the web dashboard.
 - **Versioned migrations:** the database schema is managed with Alembic, not `create_all`.
-- **Tests and CI:** 32 pytest tests, each running against its own isolated database, executed by GitHub Actions on every push and pull request.
+- **CI/CD:** on every push and pull request, GitHub Actions runs Ruff linting and format checks and the 32 pytest tests; when everything passes on `main`, the Docker image is built and published to the GitHub Container Registry (GHCR).
 - **Integrity in two layers:** foreign keys and `UNIQUE` constraints in the database, plus Pydantic validation in the API.
 
 ## Tech stack
@@ -41,7 +41,8 @@ It is the evolution of **VetSys CLI**, a command-line system that stored data in
 | Authentication | JWT (PyJWT), OAuth2 Password Flow, Argon2 (pwdlib) |
 | Rate limiting | slowapi |
 | Testing | pytest, TestClient, in-memory SQLite |
-| Continuous integration | GitHub Actions |
+| Code quality | Ruff (linting and formatting) |
+| CI/CD | GitHub Actions, GitHub Container Registry (GHCR) |
 | Containers | Docker and Docker Compose |
 | Front-end server | nginx |
 | Tooling | uv, python-dotenv |
@@ -224,7 +225,7 @@ db (healthcheck: mysqladmin ping)
 **API image (`Dockerfile`):**
 
 - Based on `python:3.13-slim`, with `uv` copied from its official image at a pinned version.
-- Dependencies installed with `uv sync --frozen --no-dev`: the exact versions from `uv.lock`, without development dependencies (pytest is left out of the image).
+- Dependencies installed with `uv sync --frozen --no-dev`: the exact versions from `uv.lock`, without development dependencies (pytest and Ruff are left out of the image).
 - `pyproject.toml` and `uv.lock` are copied before the code to take advantage of layer caching: changing the code does not reinstall the dependencies.
 - Only `app/`, `alembic.ini` and `migrations/` are copied.
 - Runs as an unprivileged user (`USER vetsys`), not as root.
@@ -274,7 +275,7 @@ The second migration came from a real mismatch between the models and the existi
 
 ```
 vetsys-api/
-├── .github/workflows/testes.yml   # CI: runs pytest on every push and pull request
+├── .github/workflows/testes.yml   # CI/CD: Ruff, pytest and image publishing to GHCR
 ├── app/
 │   ├── config.py                  # environment variables, validated at startup
 │   ├── database.py                # engine, session and the SessionDep dependency
@@ -336,12 +337,46 @@ Imports flow in a single direction to avoid circular dependencies: `config → d
 uv run pytest -v
 ```
 
-## Continuous integration
+## CI/CD
 
-The `.github/workflows/testes.yml` workflow runs the test suite on every push and pull request, on `ubuntu-latest`, with `astral-sh/setup-uv` and Python 3.13.
+The `.github/workflows/testes.yml` workflow has two jobs, both running on `ubuntu-latest`:
 
+```
+push / pull request
+ └─► testes: uv sync → ruff check → ruff format --check → pytest
+      └─► publicar (only on push to main, and only if the tests pass): build the image → push to GHCR
+```
+
+**`testes` job** ("tests", on every push and pull request):
+
+- Installs the dependencies with `astral-sh/setup-uv` and Python 3.13.
+- Runs the linter (`ruff check`) and checks formatting without changing any files (`ruff format --check`), before the tests, to fail fast.
+- Runs the 32 pytest tests.
 - It does not depend on MySQL: it sets `DATABASE_URL=sqlite://`.
-- It uses a fake `SECRET_KEY` that exists only for testing. The workflow file is public, so the real key is never used in CI. Real secrets, if ever needed (for deployment, for example), would go into GitHub Secrets.
+- It uses a fake `SECRET_KEY` that exists only for testing. The workflow file is public, so the real key is never used in CI.
+
+**`publicar` job** ("publish", only on push to `main`):
+
+- Depends on the `testes` job (`needs`): if any step fails, no image is published.
+- Does not run on pull requests, because a PR has not been approved yet.
+- Logs in to GHCR with the `GITHUB_TOKEN` that GitHub generates for each run, so no password is stored. The job gets only the permissions it needs: `contents: read` and `packages: write`.
+- Builds the image from the `Dockerfile` and publishes it with two tags: `latest` and the commit SHA, so it is always clear which version of the code each image contains.
+- The image is built from the repository, so `.env` never ends up in it.
+
+To pull the published image:
+
+```bash
+docker pull ghcr.io/0xluangabriel/vetsys-api:latest
+```
+
+To run the same quality checks locally:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+```
+
+The `migrations/` folder, generated by Alembic, is excluded from linting (`extend-exclude` in `pyproject.toml`).
 
 ## How to run
 
@@ -445,6 +480,8 @@ The `.github/workflows/testes.yml` workflow runs the test suite on every push an
 - [x] Pet owner portal with IDOR protection
 - [x] Automated tests with pytest
 - [x] Continuous integration with GitHub Actions
+- [x] Ruff linting and formatting in CI
+- [x] Automatic Docker image publishing to GHCR
 - [x] Docker and Docker Compose
 - [x] Migrations with Alembic
 - [x] Least-privilege database users, including in Docker

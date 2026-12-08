@@ -3,12 +3,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.pool import StaticPool
-from app.models import PerfilUsuario, Usuario, Tutor
-from app.security import password_hash
 
 from app.database import get_session
 from app.main import app
-from app.security import limiter
+from app.models import PerfilUsuario, Tutor, Usuario
+from app.security import limiter, password_hash
 
 
 @pytest.fixture
@@ -31,7 +30,7 @@ def session():
 
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
-        yield session   # o teste roda aqui; depois disso o banco some
+        yield session  # o teste roda aqui; depois disso o banco some
 
 
 @pytest.fixture
@@ -48,49 +47,82 @@ def cliente(session):
     app.dependency_overrides.clear()
     limiter.enabled = True
 
+
 @pytest.fixture
 def headers_funcionario(session, cliente):
     email = "joseromero@example.com"
     senha = "JoseRomero22@"
-    funcionario = Usuario(nome="José Romero", email=email, senha_hash=password_hash.hash(senha), perfil=PerfilUsuario.funcionario)
+    funcionario = Usuario(
+        nome="José Romero",
+        email=email,
+        senha_hash=password_hash.hash(senha),
+        perfil=PerfilUsuario.funcionario,
+    )
     session.add(funcionario)
     session.commit()
     login = cliente.post("/auth/login", data={"username": email, "password": senha})
     token = login.json()["access_token"]
-    return {"Authorization": "Bearer {}".format(token)}
+    return {"Authorization": f"Bearer {token}"}
+
 
 @pytest.fixture
 def headers_admin(session, cliente):
     email = "flavionolasco@example.com"
     senha = "FlavioNolasco22@"
-    admin = Usuario(nome="Flavio Nolasco", email=email, senha_hash=password_hash.hash(senha), perfil=PerfilUsuario.admin)
+    admin = Usuario(
+        nome="Flavio Nolasco",
+        email=email,
+        senha_hash=password_hash.hash(senha),
+        perfil=PerfilUsuario.admin,
+    )
     session.add(admin)
     session.commit()
     login = cliente.post("/auth/login", data={"username": email, "password": senha})
     token = login.json()["access_token"]
-    return {"Authorization": "Bearer {}".format(token)}
+    return {"Authorization": f"Bearer {token}"}
+
 
 @pytest.fixture
 def headers_comum(session, cliente):
     email = "rodrigosilvo@example.com"
     senha = "RodrigoSilvo22@"
-    comum = Usuario(nome="Rodrigo Silvo", email=email, senha_hash=password_hash.hash(senha), perfil=PerfilUsuario.comum)
+    comum = Usuario(
+        nome="Rodrigo Silvo",
+        email=email,
+        senha_hash=password_hash.hash(senha),
+        perfil=PerfilUsuario.comum,
+    )
     session.add(comum)
     session.commit()
     login = cliente.post("/auth/login", data={"username": email, "password": senha})
     token = login.json()["access_token"]
-    return {"Authorization": "Bearer {}".format(token)}
+    return {"Authorization": f"Bearer {token}"}
+
 
 @pytest.fixture
 def headers_tutor(session, cliente):
     email = "marianacosta@example.com"
     senha = "MarianaCosta22@"
-    tutor_db = Tutor(nome="Mariana Costa", email=email, telefone="31999999999", endereco="Rua Exemplo", numero="000", cep="00000000", complemento="Exemplo")
+    tutor_db = Tutor(
+        nome="Mariana Costa",
+        email=email,
+        telefone="31999999999",
+        endereco="Rua Exemplo",
+        numero="000",
+        cep="00000000",
+        complemento="Exemplo",
+    )
     session.add(tutor_db)
     session.commit()
-    tutor = Usuario(id_tutor=tutor_db.id, nome="Mariana Costa", email=email, senha_hash=password_hash.hash(senha), perfil=PerfilUsuario.tutor)
+    tutor = Usuario(
+        id_tutor=tutor_db.id,
+        nome="Mariana Costa",
+        email=email,
+        senha_hash=password_hash.hash(senha),
+        perfil=PerfilUsuario.tutor,
+    )
     session.add(tutor)
     session.commit()
     login = cliente.post("/auth/login", data={"username": email, "password": senha})
     token = login.json()["access_token"]
-    return {"Authorization": "Bearer {}".format(token)}
+    return {"Authorization": f"Bearer {token}"}

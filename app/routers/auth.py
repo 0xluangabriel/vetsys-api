@@ -15,7 +15,9 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 @router.post("/registro", status_code=201, response_model=UsuarioOut)
 @limiter.limit("5/minute")
 def registrar(dados: UsuarioCreate, session: SessionDep, request: Request):
-    usuario = Usuario(nome=dados.nome, email=dados.email, senha_hash=password_hash.hash(dados.senha))
+    usuario = Usuario(
+        nome=dados.nome, email=dados.email, senha_hash=password_hash.hash(dados.senha)
+    )
     session.add(usuario)
     try:
         session.commit()
@@ -25,10 +27,17 @@ def registrar(dados: UsuarioCreate, session: SessionDep, request: Request):
     session.refresh(usuario)
     return usuario
 
+
 @router.post("/login")
 @limiter.limit("5/minute")
-def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep, request: Request):
-    usuario = session.exec(select(Usuario).where(Usuario.email == form.username)).first()
+def login(
+    form: Annotated[OAuth2PasswordRequestForm, Depends()],
+    session: SessionDep,
+    request: Request,
+):
+    usuario = session.exec(
+        select(Usuario).where(Usuario.email == form.username)
+    ).first()
     if usuario is None:
         password_hash.verify(form.password, hash_falso)
         raise HTTPException(status_code=401, detail="E-mail ou senha incorretos.")
